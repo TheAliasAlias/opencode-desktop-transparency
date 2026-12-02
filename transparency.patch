@@ -1,0 +1,247 @@
+diff --git a/packages/desktop/src/main/windows/appearance.ts b/packages/desktop/src/main/windows/appearance.ts
+index 6373bc7e..c30b92a2 100644
+--- a/packages/desktop/src/main/windows/appearance.ts
++++ b/packages/desktop/src/main/windows/appearance.ts
+@@ -13,6 +13,7 @@ import type { DesktopPaths } from "../paths"
+ import { BACKGROUND_COLOR_KEY, PINCH_ZOOM_ENABLED_KEY, ZOOM_LEVEL_KEY } from "../storage/keys"
+ import { getStore } from "../storage/store"
+ import { platformFrame, savedBackgroundColor, storedBackgroundColor, storedZoomLevel, titlebarOverlay, tone } from "./defaults"
++import { glassBackgroundColor, glassEnabled, glassWindowColor, glassWindowOptions } from "./glass"
+ 
+ const titlebarThemes = new WeakMap<BrowserWindow, Partial<TitlebarTheme>>()
+ 
+@@ -28,8 +29,9 @@ export function windowAppearance(path: Path.Path, paths: DesktopPaths.Resolved)
+   return {
+     title: "OpenCode",
+     icon: iconPath(path, paths),
+-    backgroundColor: backgroundColor ?? storedBackgroundColor(),
++    backgroundColor: glassBackgroundColor(backgroundColor ?? storedBackgroundColor()),
+     ...platformFrame(tone(), storedZoomLevel()),
++    ...glassWindowOptions(),
+     webPreferences: {
+       preload: paths.preloadPath,
+       contextIsolation: true,
+@@ -47,6 +49,15 @@ export function setDockIcon(path: Path.Path, paths: DesktopPaths.Resolved) {
+ }
+ 
+ export function setBackgroundColor(color: string) {
++  // A glass window stays transparent whatever colour the renderer reports, and the report is not
++  // persisted: switching glass off should restore the theme colour the person actually chose.
++  if (glassEnabled()) {
++    backgroundColor = undefined
++    BrowserWindow.getAllWindows().forEach((win) => win.setBackgroundColor(glassWindowColor))
++
++    return
++  }
++
+   // The renderer reports its theme background on every boot; electron-store rewrites and fsyncs the
+   // settings file on each set, so only persist a change.
+   if (getBackgroundColor() !== color) getStore().set(BACKGROUND_COLOR_KEY, color)
+diff --git a/packages/desktop/src/main/windows/early.ts b/packages/desktop/src/main/windows/early.ts
+index 96886720..2546dd9f 100644
+--- a/packages/desktop/src/main/windows/early.ts
++++ b/packages/desktop/src/main/windows/early.ts
+@@ -7,6 +7,7 @@ import { windowArguments } from "./bootstrap"
+ import { WINDOW_IDS_KEY } from "../storage/keys"
+ import { getStore } from "../storage/store"
+ import { platformFrame, storedBackgroundColor, storedZoomLevel, tone } from "./defaults"
++import { glassWindowOptions } from "./glass"
+ import {
+   initialEarlyWindowState,
+   isEarlyWindowClosed,
+@@ -99,6 +100,7 @@ export function createEarlyWindow() {
+     icon: path.join(icons, `icon.${process.platform === "win32" ? "ico" : "png"}`),
+     backgroundColor: storedBackgroundColor(),
+     ...platformFrame(tone(), zoom),
++    ...glassWindowOptions(),
+     webPreferences: {
+       preload: path.join(root, "../preload/index.cjs"),
+       contextIsolation: true,
+diff --git a/packages/desktop/src/main/windows/glass.ts b/packages/desktop/src/main/windows/glass.ts
+new file mode 100644
+index 00000000..a816461f
+--- /dev/null
++++ b/packages/desktop/src/main/windows/glass.ts
+@@ -0,0 +1,37 @@
++import type { BrowserWindowConstructorOptions } from "electron"
++
++// Glass windows: a translucent, tinted client area that lets the desktop show through.
++// Electron only blurs the desktop behind a window on macOS (vibrancy) and Windows 11
++// (backgroundMaterial); on Linux the compositor decides, so this patch paints a translucent
++// surface instead and leaves the blur to the window manager's own compositing.
++//
++// Set OPENCODE_GLASS=0 to get the stock opaque window back without rebuilding.
++export function glassEnabled() {
++  const flag = process.env.OPENCODE_GLASS
++
++  if (flag === "0" || flag === "false" || flag === "off") return false
++  if (process.platform === "darwin" || process.platform === "win32") return false
++
++  return true
++}
++
++// The window colour while no renderer has painted yet. A transparent colour keeps the frame
++// from flashing the saved opaque theme colour before the page draws its translucent surface.
++export const glassWindowColor = "#00000000"
++
++export function glassWindowOptions(): BrowserWindowConstructorOptions {
++  if (!glassEnabled()) return {}
++
++  return {
++    transparent: true,
++    backgroundColor: glassWindowColor,
++    // The saved theme colour would otherwise be restored over the transparent frame.
++    hasShadow: false,
++  }
++}
++
++// The renderer reports its theme background on every boot and on every theme change; a glass
++// window must stay transparent, so the report is acknowledged but never painted.
++export function glassBackgroundColor(fallback: string) {
++  return glassEnabled() ? glassWindowColor : fallback
++}
+diff --git a/packages/desktop/src/renderer/glass.ts b/packages/desktop/src/renderer/glass.ts
+new file mode 100644
+index 00000000..dc44d90d
+--- /dev/null
++++ b/packages/desktop/src/renderer/glass.ts
+@@ -0,0 +1,82 @@
++// Glass surface: rewrite the app's opaque background tokens to translucent ones so the desktop
++// shows through the window, and keep them correct when the theme or colour scheme changes.
++//
++// Only the tokens that paint a window-sized surface are touched; panels keep their own tokens so
++// text stays on a steady background. The rewrite lives in this module instead of a stylesheet
++// because the tokens resolve through the active theme's palette, which a static rule can't see.
++
++const ALPHA = 0.62
++
++const TOKENS = ["--background-base", "--v2-background-bg-deep", "--v2-background-bg-base"]
++
++const probe = document.createElement("span")
++probe.setAttribute("aria-hidden", "true")
++probe.style.cssText = "position:fixed;left:-9999px;top:0;width:0;height:0;pointer-events:none"
++
++function translucent(value: string, alpha: number) {
++  if (!value) return undefined
++
++  if (!probe.isConnected) document.body.appendChild(probe)
++  probe.style.color = value
++  const rgb = getComputedStyle(probe).color
++  const match = /rgba?\(([^)]+)\)/.exec(rgb)
++
++  if (!match) return undefined
++
++  const [r, g, b] = match[1]
++    .split(",")
++    .slice(0, 3)
++    .map((part) => Number.parseFloat(part))
++
++  if ([r, g, b].some((channel) => Number.isNaN(channel))) return undefined
++
++  return `rgba(${r}, ${g}, ${b}, ${alpha})`
++}
++
++function apply() {
++  const root = document.documentElement
++  const style = root.style
++
++  // Drop this module's overrides first: the theme sets the same properties on :root, so the
++  // computed value only reflects the current theme once ours are gone.
++  TOKENS.forEach((token) => style.removeProperty(token))
++
++  const computed = TOKENS.map((token) => getComputedStyle(root).getPropertyValue(token))
++
++  TOKENS.forEach((token, index) => {
++    const value = translucent(computed[index].trim(), ALPHA)
++
++    if (value) style.setProperty(token, value, "important")
++  })
++}
++
++export function installGlassSurface() {
++  if (document.documentElement.dataset.glass === "on") return
++
++  document.documentElement.dataset.glass = "on"
++
++  let scheduled = false
++
++  // Re-applying sets inline styles on <html>, which is itself an attribute mutation; scheduling
++  // through a frame and ignoring style-only mutations keeps that from looping.
++  const schedule = () => {
++    if (scheduled) return
++
++    scheduled = true
++    requestAnimationFrame(() => {
++      scheduled = false
++      apply()
++    })
++  }
++
++  new MutationObserver((records) => {
++    if (records.every((record) => record.attributeName === "style")) return
++
++    schedule()
++  }).observe(document.documentElement, { attributes: true })
++
++  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", schedule)
++
++  apply()
++  schedule()
++}
+diff --git a/packages/desktop/src/renderer/index.html b/packages/desktop/src/renderer/index.html
+index e7031d31..9d2ae549 100644
+--- a/packages/desktop/src/renderer/index.html
++++ b/packages/desktop/src/renderer/index.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<html lang="en" style="background-color: var(--background-base)">
++<html lang="en" style="background-color: transparent">
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+diff --git a/packages/desktop/src/renderer/index.tsx b/packages/desktop/src/renderer/index.tsx
+index 6b9e5e2c..0d2227e5 100644
+--- a/packages/desktop/src/renderer/index.tsx
++++ b/packages/desktop/src/renderer/index.tsx
+@@ -2,6 +2,7 @@
+ 
+ import "./diagnostics"
+ import "./styles.css"
++import { installGlassSurface } from "./glass"
+ import { render } from "solid-js/web"
+ import { api } from "./api"
+ import { DesktopApp } from "./desktop-app"
+@@ -10,6 +11,8 @@ import { startDeepLinks } from "./startup/deep-links"
+ import { requireRendererRoot } from "./startup/root"
+ import { desktopVersion, initializeSentry } from "./startup/sentry"
+ 
++installGlassSurface()
++
+ const root = requireRendererRoot()
+ 
+ const version = desktopVersion()
+diff --git a/packages/desktop/src/renderer/styles.css b/packages/desktop/src/renderer/styles.css
+index b9f727a3..3cf56a4b 100644
+--- a/packages/desktop/src/renderer/styles.css
++++ b/packages/desktop/src/renderer/styles.css
+@@ -47,3 +47,20 @@
+ .settings-extension-link {
+   cursor: pointer;
+ }
++
++/* Glass window (see main/windows/glass.ts): the page paints no window-sized opaque background of
++   its own, so the translucent theme tokens rewritten by glass.ts let the desktop show through. */
++html,
++body,
++#root {
++  background-color: transparent;
++}
++
++/* A faint inner edge keeps the translucent surface reading as a pane of glass rather than a hole. */
++:root[data-glass="on"] #root::after {
++  content: "";
++  position: fixed;
++  inset: 0;
++  pointer-events: none;
++  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
++}
