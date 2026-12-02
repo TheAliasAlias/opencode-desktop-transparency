@@ -102,10 +102,10 @@ index 00000000..a816461f
 +}
 diff --git a/packages/desktop/src/renderer/glass.ts b/packages/desktop/src/renderer/glass.ts
 new file mode 100644
-index 00000000..dc44d90d
+index 00000000..5cab867b
 --- /dev/null
 +++ b/packages/desktop/src/renderer/glass.ts
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,86 @@
 +// Glass surface: rewrite the app's opaque background tokens to translucent ones so the desktop
 +// shows through the window, and keep them correct when the theme or colour scheme changes.
 +//
@@ -144,6 +144,10 @@ index 00000000..dc44d90d
 +function apply() {
 +  const root = document.documentElement
 +  const style = root.style
++
++  // The theme preload paints <html> with an opaque colour inline before this module runs; the
++  // window is a glass pane, so the page itself must stay transparent.
++  style.backgroundColor = "transparent"
 +
 +  // Drop this module's overrides first: the theme sets the same properties on :root, so the
 +  // computed value only reflects the current theme once ours are gone.
@@ -221,7 +225,7 @@ index 6b9e5e2c..0d2227e5 100644
  
  const version = desktopVersion()
 diff --git a/packages/desktop/src/renderer/styles.css b/packages/desktop/src/renderer/styles.css
-index b9f727a3..3cf56a4b 100644
+index b9f727a3..af1348b5 100644
 --- a/packages/desktop/src/renderer/styles.css
 +++ b/packages/desktop/src/renderer/styles.css
 @@ -47,3 +47,20 @@
@@ -234,7 +238,7 @@ index b9f727a3..3cf56a4b 100644
 +html,
 +body,
 +#root {
-+  background-color: transparent;
++  background-color: transparent !important;
 +}
 +
 +/* A faint inner edge keeps the translucent surface reading as a pane of glass rather than a hole. */
