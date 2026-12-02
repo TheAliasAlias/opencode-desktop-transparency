@@ -225,10 +225,10 @@ index 6b9e5e2c..0d2227e5 100644
  
  const version = desktopVersion()
 diff --git a/packages/desktop/src/renderer/styles.css b/packages/desktop/src/renderer/styles.css
-index b9f727a3..af1348b5 100644
+index b9f727a3..9e49b1a7 100644
 --- a/packages/desktop/src/renderer/styles.css
 +++ b/packages/desktop/src/renderer/styles.css
-@@ -47,3 +47,20 @@
+@@ -47,3 +47,37 @@
  .settings-extension-link {
    cursor: pointer;
  }
@@ -248,4 +248,21 @@ index b9f727a3..af1348b5 100644
 +  inset: 0;
 +  pointer-events: none;
 +  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
++}
++
++/* Glass surface: an assistant reply sits on the wallpaper with nothing behind its text, so give
++   each reply part a darker pane. The negative margins cancel the padding, keeping the text on the
++   same baseline as user messages while the pane extends past it. */
++:root[data-glass="on"] [data-slot="session-turn-assistant-content"] {
++  background-color: rgb(0 0 0 / 0.34) !important;
++  border-radius: 0.75rem;
++  margin: -8px -12px;
++  padding: 8px 12px;
++  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.04);
++}
++
++/* On a light scheme the text is dark, so the pane lightens instead of darkening. */
++:root[data-glass="on"][data-color-scheme="light"] [data-slot="session-turn-assistant-content"] {
++  background-color: rgb(255 255 255 / 0.55) !important;
++  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.05);
 +}
