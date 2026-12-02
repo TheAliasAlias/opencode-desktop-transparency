@@ -15,6 +15,9 @@ theme, and the effect switches off with one environment variable.
 - Stops the renderer's "here is my theme background" report from repainting an opaque colour over
   the glass, and stops it persisting that report, so turning glass off restores the chosen theme.
 - Adds a faint 1px inner highlight so the surface reads as a pane of glass rather than a hole.
+- Gives each assistant reply a darker pane (`rgb(0 0 0 / 0.34)` on dark schemes, a light one on
+  light schemes) so reply text keeps contrast over a busy wallpaper. The pane's negative margins
+  cancel its padding, so text stays on the same baseline as user messages.
 
 | Path | Change |
 |---|---|
@@ -80,6 +83,8 @@ patch after an update.
   window from the same build.
 - **Edge highlight**: the `:root[data-glass="on"] #root::after` rule in
   `packages/desktop/src/renderer/styles.css`.
+- **Reply pane**: the `[data-slot="session-turn-assistant-content"]` rules in the same file
+  (0.34 black on dark schemes, 0.55 white on light ones).
 
 Boot, error and onboarding screens paint their own full-window background, so they stay opaque;
 glass applies to the app shell.
