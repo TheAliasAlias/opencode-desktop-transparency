@@ -27,9 +27,10 @@ modified, and the effect works immediately.
 ### Install
 
 Requires Linux X11 with a compositing window manager (Cinnamon/Muffin, MATE,
-Xfce with compositing, GNOME) plus `wmctrl` and `xprop`.
+Xfce with compositing, GNOME) plus `wmctrl` and `xprop`. On Debian/Ubuntu/Mint:
 
 ```sh
+sudo apt install wmctrl x11-utils
 sh rune/install.sh
 ```
 
@@ -46,7 +47,9 @@ OPENCODE_GLASS_BIN=/bin/true opencode-glass
 ```
 
 Restart OpenCode from the app menu afterward and it will launch with glass
-applied automatically.
+applied automatically. If the app menu still launches the system entry, log out
+and back in (or refresh the Cinnamon menu) so it picks up the local desktop
+override.
 
 ### Tuning
 
@@ -75,6 +78,16 @@ Electron patch). Unlike the old patch, compositor opacity applies to the whole
 window, including text and panels; it cannot make only the background tokens
 translucent. It is a quick, reversible way to get the glass look while the
 proper Rune source-level port is evaluated.
+
+### Uninstall
+
+Remove the desktop override and launcher, then relaunch OpenCode from the system
+entry (or run `OPENCODE_GLASS=0 opencode-glass` once):
+
+```sh
+rm -f ~/.local/bin/opencode-glass \
+  ~/.local/share/applications/ai.opencode.desktop.desktop
+```
 
 ## Legacy Electron patch (2.5.1)
 
@@ -154,7 +167,7 @@ customization, so reapply the patch after an update.
 ## Compatibility
 
 - **Rune launcher:** OpenCode Desktop 2.6+ on Linux X11 with a compositing
-  window manager.
+  window manager; tested against OpenCode Desktop 2.6.1 on Cinnamon/Muffin.
 - **Legacy patch:** OpenCode Desktop 2.5.1 on Electron, pinned to that source
   because it changes main-process window creation and renderer internals.
 
