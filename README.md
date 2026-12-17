@@ -1,108 +1,165 @@
 # Glass Windows for OpenCode Desktop
 
-An unofficial patch that gives OpenCode Desktop a translucent, glass-like window on Linux. The
-desktop shows through the app's surface instead of an opaque slab, the tint follows the active
-theme, and the effect switches off with one environment variable.
+An unofficial translucent, glass-like window for OpenCode Desktop on Linux.
 
-## What it does
+There are two implementations in this repository:
 
-- Makes the window itself transparent (an ARGB visual; `xwininfo` reports depth 32 instead of 24).
-- Rewrites only the background tokens that paint a window-sized surface
-  (`--background-base`, `--v2-background-bg-deep`, `--v2-background-bg-base`) to the same colour at
-  62% opacity, so the wallpaper shows through while text still sits on a steady backdrop.
-- Re-resolves those tokens when the theme or the light/dark scheme changes, so glass works with
-  every bundled and custom theme rather than a hard-coded colour.
-- Stops the renderer's "here is my theme background" report from repainting an opaque colour over
-  the glass, and stops it persisting that report, so turning glass off restores the chosen theme.
-- Adds a faint 1px inner highlight so the surface reads as a pane of glass rather than a hole.
-- Gives each assistant reply a darker pane (`rgb(0 0 0 / 0.34)` on dark schemes, a light one on
-  light schemes) so reply text keeps contrast over a busy wallpaper. The pane's negative margins
-  cancel its padding, so text stays on the same baseline as user messages.
+- **OpenCode Desktop 2.6+ (Rune):** `rune/opencode-glass`, a compositor-opacity
+  launcher that works with the native Rune window on X11. This is the current
+  port; it needs no rebuilding and no app-file patching.
+- **OpenCode Desktop 2.5.1 and earlier (Electron):** `transparency.patch`, the
+  legacy source patch described below. It is kept for reference and is not used
+  by the Rune desktop app.
+
+## OpenCode Desktop 2.6+ (Rune) — compositor glass
+
+Rune itself supports transparent windows (and uses them for plugin auxiliary
+windows), but OpenCode Desktop currently creates its main window opaque and does
+not expose transparency to GUI plugins. So a plugin-only glass port cannot make
+the desktop show through the main window yet.
+
+The practical X11 port is a small launcher, `rune/opencode-glass`. It starts
+OpenCode through the normal desktop binary and applies the standard X11
+`_NET_WM_WINDOW_OPACITY` property to every `ai.opencode.desktop` window. It also
+re-applies the setting when new windows appear. No installed app files are
+modified, and the effect works immediately.
+
+### Install
+
+Requires Linux X11 with a compositing window manager (Cinnamon/Muffin, MATE,
+Xfce with compositing, GNOME) plus `wmctrl` and `xprop`.
+
+```sh
+sh rune/install.sh
+```
+
+This installs:
+
+- `~/.local/bin/opencode-glass`
+- `~/.local/share/applications/ai.opencode.desktop.desktop` pointing the app
+  launcher at `opencode-glass`
+
+To apply it to an already-running OpenCode window without restarting:
+
+```sh
+OPENCODE_GLASS_BIN=/bin/true opencode-glass
+```
+
+Restart OpenCode from the app menu afterward and it will launch with glass
+applied automatically.
+
+### Tuning
+
+| Variable | Default | Effect |
+|---|---|---|
+| `OPENCODE_GLASS_OPACITY` | `0.85` | Whole-window opacity, clamped to `0.05`–`1.0`. Lower is more transparent. |
+| `OPENCODE_GLASS=0` | off | Launch the stock opaque window. |
+| `OPENCODE_GLASS_BIN` | `/usr/bin/opencode` | OpenCode binary to launch. |
+
+`OPENCODE_GLASS` is read from the launcher's environment. To change the default
+for app-menu launches, edit `OPACITY=${OPENCODE_GLASS_OPACITY:-0.85}` in
+`~/.local/bin/opencode-glass` or export the variable in your desktop session.
+
+To adjust the currently running window live:
+
+```sh
+ID=$(wmctrl -lx | awk 'tolower($0) ~ /ai\.opencode\.desktop/ {print $1; exit}')
+xprop -id "$ID" -f _NET_WM_WINDOW_OPACITY 32c -set _NET_WM_WINDOW_OPACITY 0xcccccccc
+```
+
+### What to expect
+
+On X11 there is no cross-app backdrop blur API, so this gives a tinted
+translucent window rather than a frosted blur (the same limitation as the old
+Electron patch). Unlike the old patch, compositor opacity applies to the whole
+window, including text and panels; it cannot make only the background tokens
+translucent. It is a quick, reversible way to get the glass look while the
+proper Rune source-level port is evaluated.
+
+## Legacy Electron patch (2.5.1)
+
+> **This section applies to OpenCode Desktop 2.5.1 and earlier.** The Electron
+> app is no longer the active desktop implementation. The legacy patch is kept
+> in `transparency.patch` for reference.
+
+The old patch gave OpenCode Desktop a translucent, glass-like window on Linux.
+The desktop showed through the app's surface instead of an opaque slab, the tint
+followed the active theme, and the effect switched off with one environment
+variable.
+
+### What it did
+
+- Made the window itself transparent (an ARGB visual; `xwininfo` reports depth
+  32 instead of 24).
+- Rewrote only the background tokens that paint a window-sized surface
+  (`--background-base`, `--v2-background-bg-deep`, `--v2-background-bg-base`) to
+  the same colour at 62% opacity, so the wallpaper showed through while text sat
+  on a steady backdrop.
+- Re-resolved those tokens when the theme or the light/dark scheme changed.
+- Stopped the renderer's theme-background report from repainting or persisting an
+  opaque colour over the glass.
+- Added a faint 1px inner highlight.
+- Gave each assistant reply a darker pane for contrast over a busy wallpaper.
 
 | Path | Change |
 |---|---|
 | `packages/desktop/src/main/windows/glass.ts` | new: glass flag, window options, transparent background |
 | `packages/desktop/src/main/windows/early.ts` | first window is created transparent |
-| `packages/desktop/src/main/windows/appearance.ts` | windows stay transparent; the theme-background report is not painted or persisted |
+| `packages/desktop/src/main/windows/appearance.ts` | windows stay transparent; theme-background report is not painted or persisted |
 | `packages/desktop/src/renderer/glass.ts` | new: translucent theme tokens, theme-change observer |
 | `packages/desktop/src/renderer/styles.css` | transparent page background, inner edge highlight |
 | `packages/desktop/src/renderer/index.html` | window background starts transparent |
 | `packages/desktop/src/renderer/index.tsx` | installs the glass surface before the app renders |
 
-## Requirements
+### Install (Electron 2.5.1)
 
-- Linux with a compositing window manager (Cinnamon/Muffin, MATE, Xfce with compositing, GNOME).
-  Without compositing the window falls back to an opaque surface.
-- OpenCode Desktop **2.4.3**.
-
-Electron only blurs the *desktop* behind a window on macOS (`vibrancy`) and Windows 11
-(`backgroundMaterial`). On Linux no such API exists, so this patch paints a translucent surface and
-leaves any real blur to the compositor. The tint, not a frosted blur, is what you see.
-
-## Install
-
-Tested against OpenCode Desktop **2.4.3**. Apply the patch to the matching source and build:
+Apply the legacy patch to the matching source and build:
 
 ```bash
 curl -L -o opencode.tar.gz \
-  https://codeload.github.com/anomalyco/opencode/tar.gz/refs/tags/v2.4.3
+  https://codeload.github.com/anomalyco/opencode/tar.gz/refs/tags/v2.5.1
 mkdir opencode && tar xzf opencode.tar.gz -C opencode --strip-components=1
 cd opencode
 
 git apply /path/to/transparency.patch
 bun install --frozen-lockfile
-OPENCODE_CHANNEL=prod OPENCODE_VERSION=2.4.3 bun run --cwd packages/desktop build
+OPENCODE_CHANNEL=prod OPENCODE_VERSION=2.5.1 bun run --cwd packages/desktop build
 ```
 
-### Installing into an existing packaged app
-
-The patch changes the main process and the renderer, so both `out/main` and `out/renderer` are
-replaced. Back up `resources/app.asar` first:
+### Installing into an existing packaged Electron app
 
 1. Extract the installed `resources/app.asar`.
-2. Replace `out/main`, `out/preload` and `out/renderer` with the `packages/desktop/out/*` produced
-   by the build.
-3. Repack with `@electron/asar`, keeping `node_modules` unpacked:
-
-   ```bash
-   asar pack ./app ./app.new.asar --unpack-dir "node_modules/{ffi-rs,@yuuang/ffi-rs-linux-x64-gnu,@lydell/node-pty-linux-x64}"
-   ```
-
-4. Copy `app.new.asar` over `resources/app.asar` and `app.new.asar.unpacked` over
-   `resources/app.asar.unpacked`.
+2. Replace `out/main`, `out/preload` and `out/renderer` with the
+   `packages/desktop/out/*` produced by the build.
+3. Repack with `@electron/asar`, keeping `node_modules` unpacked.
+4. Copy the new asar over `resources/app.asar`.
 5. Restart the app.
 
-A published application update replaces `app.asar` and removes the customization, so reapply the
-patch after an update.
+A published application update replaces `app.asar` and removes the
+customization, so reapply the patch after an update.
 
-## Tuning
+### Legacy tuning
 
-- **Opacity**: `ALPHA` in `packages/desktop/src/renderer/glass.ts` (default `0.62`; lower is more
-  transparent).
-- **Switch off without rebuilding**: start the app with `OPENCODE_GLASS=0` to get the stock opaque
-  window from the same build.
-- **Edge highlight**: the `:root[data-glass="on"] #root::after` rule in
-  `packages/desktop/src/renderer/styles.css`.
-- **Reply pane**: the `[data-slot="session-turn-assistant-content"]` rules in the same file
-  (0.34 black on dark schemes, 0.55 white on light ones).
-
-Boot, error and onboarding screens paint their own full-window background, so they stay opaque;
-glass applies to the app shell.
+- **Opacity**: `ALPHA` in `packages/desktop/src/renderer/glass.ts` (default `0.62`).
+- **Switch off without rebuilding**: start with `OPENCODE_GLASS=0`.
 
 ## Safety and privacy
 
-- The patch contains no API keys, tokens, passwords, credentials, or local configuration.
-- It adds no telemetry, analytics, or network requests.
-- It changes colours and window options only; session data, server traffic and permissions are
-  untouched.
+- The Rune launcher contains no API keys, tokens, passwords, credentials or
+  local configuration. It only sets an X11 window property.
+- The legacy patch changes colours and window options only; session data, server
+  traffic and permissions are untouched.
+- Neither implementation adds telemetry, analytics or network requests.
 
 ## Compatibility
 
-This is a patch, not a fork. It is pinned to OpenCode Desktop 2.4.3 because it changes main-process
-window creation and renderer internals. A later upstream release may need the patch adapted.
+- **Rune launcher:** OpenCode Desktop 2.6+ on Linux X11 with a compositing
+  window manager.
+- **Legacy patch:** OpenCode Desktop 2.5.1 on Electron, pinned to that source
+  because it changes main-process window creation and renderer internals.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). OpenCode is © opencode and contributors and is licensed under the MIT
-License; see [LICENSE-OPENCODE](LICENSE-OPENCODE) and [NOTICE](NOTICE). This project is unofficial
-and is not affiliated with OpenCode.
+MIT. See [LICENSE](LICENSE). OpenCode is © opencode and contributors and is
+licensed under the MIT License; see [LICENSE-OPENCODE](LICENSE-OPENCODE) and
+[NOTICE](NOTICE). This project is unofficial and is not affiliated with OpenCode.

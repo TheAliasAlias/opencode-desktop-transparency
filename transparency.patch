@@ -204,7 +204,7 @@ index e7031d31..9d2ae549 100644
      <meta charset="utf-8" />
      <meta name="viewport" content="width=device-width, initial-scale=1" />
 diff --git a/packages/desktop/src/renderer/index.tsx b/packages/desktop/src/renderer/index.tsx
-index 6b9e5e2c..0d2227e5 100644
+index 46d7e8bf..e2e1c9b5 100644
 --- a/packages/desktop/src/renderer/index.tsx
 +++ b/packages/desktop/src/renderer/index.tsx
 @@ -2,6 +2,7 @@
@@ -215,7 +215,7 @@ index 6b9e5e2c..0d2227e5 100644
  import { render } from "solid-js/web"
  import { api } from "./api"
  import { DesktopApp } from "./desktop-app"
-@@ -10,6 +11,8 @@ import { startDeepLinks } from "./startup/deep-links"
+@@ -9,6 +10,8 @@ import { startDesktopMenu } from "./platform/menu"
  import { requireRendererRoot } from "./startup/root"
  import { desktopVersion, initializeSentry } from "./startup/sentry"
  

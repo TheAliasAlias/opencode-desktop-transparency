@@ -1,0 +1,79 @@
+#!/usr/bin/env sh
+# Launcher for OpenCode Desktop (Rune 2.6+) that gives its X11 windows a glass-like
+# compositor opacity on X11 desktops such as Cinnamon/Muffin.
+#
+# The Rune desktop currently creates its main window opaque and does not expose
+# transparency to GUI plugins. This wrapper applies the standard X11
+# _NET_WM_WINDOW_OPACITY property to every ai.opencode.desktop window instead.
+#
+# Environment:
+#   OPENCODE_GLASS=0|false|off    launch without applying opacity
+#   OPENCODE_GLASS_OPACITY=0.85   whole-window opacity, 0.05..1.0 (default 0.85)
+#   OPENCODE_GLASS_BIN=/path      OpenCode binary to launch (default /usr/bin/opencode)
+
+set -eu
+
+OPENCODE_BIN=${OPENCODE_GLASS_BIN:-/usr/bin/opencode}
+OPACITY=${OPENCODE_GLASS_OPACITY:-0.85}
+
+case "${OPENCODE_GLASS:-1}" in
+    0 | false | off | no)
+        exec "$OPENCODE_BIN" "$@"
+        ;;
+esac
+
+# The compositor path is X11-only and needs wmctrl + xprop.
+if [ "${XDG_SESSION_TYPE:-x11}" = "wayland" ] ||
+    ! command -v wmctrl >/dev/null 2>&1 ||
+    ! command -v xprop >/dev/null 2>&1; then
+    exec "$OPENCODE_BIN" "$@"
+fi
+
+ALPHA=$(awk -v o="$OPACITY" 'BEGIN {
+    o = o + 0
+    if (o < 0.05) o = 0.05
+    if (o > 1) o = 1
+    printf "0x%08x", int(o * 4294967295 + 0.5)
+}')
+
+opencode_window_ids() {
+    wmctrl -lx 2>/dev/null | awk 'tolower($0) ~ /ai\.opencode\.desktop/ {print $1}' || true
+}
+
+apply_opacity() {
+    for id in $(opencode_window_ids); do
+        [ -n "$id" ] || continue
+        current=$(xprop -id "$id" _NET_WM_WINDOW_OPACITY 2>/dev/null | sed -n 's/.*= //p' | tr 'A-F' 'a-f' || true)
+        if [ "$current" != "$ALPHA" ]; then
+            xprop -id "$id" -f _NET_WM_WINDOW_OPACITY 32c -set _NET_WM_WINDOW_OPACITY "$ALPHA" >/dev/null 2>&1 || true
+        fi
+    done
+}
+
+# Apply to an already-running instance too (single-instance relaunches hand off to it).
+apply_opacity
+
+"$OPENCODE_BIN" "$@" &
+app_pid=$!
+
+monitor_pid=""
+cleanup() {
+    if [ -n "$monitor_pid" ]; then
+        kill "$monitor_pid" 2>/dev/null || true
+    fi
+}
+trap cleanup INT TERM EXIT
+
+(
+    while kill -0 "$app_pid" 2>/dev/null; do
+        apply_opacity
+        sleep 1
+    done
+) &
+monitor_pid=$!
+
+status=0
+wait "$app_pid" || status=$?
+cleanup
+trap - INT TERM EXIT
+exit "$status"
